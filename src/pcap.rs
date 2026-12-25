@@ -23,8 +23,8 @@ struct Filter {
     instructions: *mut c_void,
 }
 
-// Mint installs this ABI with Wireshark/tcpdump. The verbatim soname avoids
-// the unversioned linker symlink from the optional development package.
+// Debian and Ubuntu ship this ABI in libpcap0.8t64. The verbatim soname
+// avoids the unversioned linker symlink from the development package.
 #[link(name = "libpcap.so.0.8", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
     fn pcap_open_live(
