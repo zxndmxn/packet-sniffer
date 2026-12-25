@@ -98,6 +98,55 @@ fn decoder_handles_every_prefix_and_single_byte_mutation() {
 }
 
 #[test]
+fn tcp_dns_only_decodes_complete_messages() {
+    let frames = support::demo_frames();
+    let question = &frames[0][42..];
+    let mut message = (question.len() as u16).to_be_bytes().to_vec();
+    message.extend(question);
+    let mut frame = frames[1].clone();
+    frame[36..38].copy_from_slice(&53u16.to_be_bytes());
+
+    for end in 0..=message.len() {
+        let line = tcp_summary(&frame, &message[..end]);
+        assert_eq!(
+            line.contains("DNS query example.test"),
+            end == message.len()
+        );
+        assert!(!line.contains("malformed"));
+    }
+}
+
+#[test]
+fn http_ignores_oversized_non_text_and_unsafe_headers() {
+    let frames = support::demo_frames();
+    let base = &frames[1];
+    let tail = b"GET / HTTP/1.1\r\nHost: example.test\r\n\r\n";
+    let mut bom = b"\xef\xbb\xbf".to_vec();
+    bom.extend(tail);
+    let mut long = b"GET / HTTP/1.1\r\nX-Long: ".to_vec();
+    long.extend(std::iter::repeat_n(b'a', 32 * 1024));
+    long.extend(b"\r\nHost: example.test\r\n\r\n");
+    for payload in [
+        bom.as_slice(),
+        long.as_slice(),
+        b"GET / HTTP/1.1\r\nX-Binary: \xff\r\nHost: example.test\r\n\r\n",
+        b"GET / HTTP/1.1\r\nHost: example.test\x1b[0m\r\n\r\n",
+    ] {
+        let line = tcp_summary(base, payload);
+        assert!(!line.contains("HTTP host="));
+        assert!(line.chars().all(|character| !character.is_control()));
+        assert!(line.len() < 120);
+    }
+}
+
+fn tcp_summary(base: &[u8], payload: &[u8]) -> String {
+    let mut frame = base[..54].to_vec();
+    frame[16..18].copy_from_slice(&u16::try_from(40 + payload.len()).unwrap().to_be_bytes());
+    frame.extend(payload);
+    decode::summarize(&frame)
+}
+
+#[test]
 fn vlan_ipv6_extensions_and_fragments() {
     let mut frame = vec![0; 12];
     frame.extend([0x81, 0, 0, 42, 0x86, 0xdd]);

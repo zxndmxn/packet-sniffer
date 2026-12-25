@@ -123,9 +123,11 @@ fn transport(protocol: u8, bytes: &[u8], line: &mut String) -> Option<()> {
             return None;
         }
         let payload = bytes.get(header_len..)?;
-        if dns && !payload.is_empty() {
-            let length = usize::from(word(payload)?);
-            dns_question(payload.get(2..2 + length)?, line)?;
+        if dns {
+            // A valid DNS-over-TCP message can span multiple segments.
+            if let Some(message) = tcp_dns_message(payload) {
+                dns_question(message, line)?;
+            }
         } else if let Some(host) = http_host(payload) {
             let _ = write!(line, " HTTP host={host}");
         }
@@ -137,6 +139,11 @@ fn transport(protocol: u8, bytes: &[u8], line: &mut String) -> Option<()> {
         }
     }
     Some(())
+}
+
+fn tcp_dns_message(payload: &[u8]) -> Option<&[u8]> {
+    let length = usize::from(word(payload)?);
+    payload.get(2..2 + length)
 }
 
 fn dns_question(message: &[u8], line: &mut String) -> Option<()> {
